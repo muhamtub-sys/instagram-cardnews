@@ -530,15 +530,17 @@ def main():
     print("이번 회차:", "릴스만" if mode == "reel" else "카드뉴스만")
 
     if not args.sample and not args.no_queue:
-        # 같은 날 같은 회차(아침/저녁)에 이미 만든 게시물이 있으면 또 만들지 않음 (예약이 늦게 돌아 수동 실행과 겹칠 때)
-        am = now.hour < 15
+        # 같은 종류(릴스/카드뉴스)를 최근 10시간 안에 이미 만들었으면 또 만들지 않음 (늦게 돈 예약과 수동 실행이 겹칠 때).
+        # 날짜·오전오후로 막으면 저녁 예약이 자정을 넘겨 돌았을 때 다음 날 아침 릴스까지 막혀서 종류별로 봄.
+        kind = "reel" if mode == "reel" else "carousel"
         for r in read_posts():
             try:
-                t = datetime.strptime(r["publish_at"].strip(), "%Y-%m-%d %H:%M")
+                t = datetime.strptime(r["publish_at"].strip(), "%Y-%m-%d %H:%M").replace(tzinfo=TZ)
             except ValueError:
                 continue
-            if t.strftime("%Y-%m-%d") == day and (t.hour < 15) == am and r["status"].strip().lower() != "skip":
-                print(f"이번 회차는 이미 만들었습니다({r['publish_at']} {r['type']}, {r['status'] or '대기'}). 건너뜁니다.")
+            if (r["type"].strip().lower() == kind and r["status"].strip().lower() != "skip"
+                    and timedelta(0) <= now - t < timedelta(hours=10)):
+                print(f"최근에 이미 만들었습니다({r['publish_at']} {r['type']}, {r['status'] or '대기'}). 건너뜁니다.")
                 return
 
     if args.sample:
@@ -555,6 +557,8 @@ def main():
             data = write_reel_script(news, count)
         else:
             covered = load_covered(day)
+            if now.hour < 12:                  # 저녁 예약이 자정을 넘겨 돌면 전날 아침 이슈도 빼야 함
+                covered = load_covered((now - timedelta(days=1)).strftime("%Y-%m-%d")) + covered
             if covered:
                 print("오늘 이미 다룬 이슈(제외):", *covered, sep="\n  ")
             data = write_cards(news, count, covered)
